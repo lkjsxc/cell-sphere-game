@@ -52,6 +52,10 @@ const files = execSync('git ls-files --cached --others --exclude-standard', { cw
   .split('\n').filter(Boolean).filter((file) => existsSync(join(ROOT, file)));
 
 const violations = []; const warnings = [];
+// Pages uploads the repository root, which must carry the attribution.
+if (!files.includes('NOTICE') || !readFileSync(join(ROOT, 'NOTICE'), 'utf8').includes('lkjsxc')) {
+  violations.push('NOTICE: missing original creator attribution from the Pages artifact');
+}
 const dirs = new Map(); // dir -> Set of direct children
 const githubReadme = join(ROOT, '.github/README.md');
 if (readFileSync(githubReadme, 'utf8') !== readFileSync(join(ROOT, 'README.md'), 'utf8')) {
