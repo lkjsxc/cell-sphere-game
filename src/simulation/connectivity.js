@@ -11,6 +11,7 @@ export function analyzeConnectivity(state) {
 
   bfsVisited.fill(0);
   let largest = 0;
+  let remaining = state.aliveCount;
 
   for (let start = 0; start < topo.nodeCount; start++) {
     if (alive[start] !== 1 || bfsVisited[start] === 1) continue;
@@ -37,7 +38,10 @@ export function analyzeConnectivity(state) {
       }
     }
 
+    remaining -= count;
     if (count > largest) largest = count;
+    // Undirected components are disjoint, so none can exceed the remaining live count.
+    if (largest >= remaining) break;
   }
 
   state.largestComponent = largest;
