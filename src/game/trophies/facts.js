@@ -17,7 +17,7 @@ export function buildTrophyFacts(result, score) {
   let flags = 0; let masteryFlags = 0;
   if (projectProgressionInteger(normalizeProgressionInteger(result.peakEnvironmentLevel, '0'), 1_000_000) >= 1
     && projectProgressionInteger(normalizeProgressionInteger(exposure.pressureTicksQ, '0'), 1_000_000_000) > 0) flags |= 1;
-  if ((result.peakCoverage ?? 0) >= .35 && (result.minConnectedWhileMajority ?? 0) >= .8) flags |= 4;
+  if ((result.peakCoverage ?? 0) > .5 && (result.minConnectedWhileMajority ?? 0) >= .8) flags |= 4;
   if ((flags & 4) && morph[1] >= 2 && morph[2] >= 2 && (result.minConnectedWhileMajority ?? 0) >= .95) flags |= 8;
   if (geographyMask === 63 && (result.peakCoverage ?? 0) >= .15) flags |= 32;
   if ((lake.lakeLoopSeconds ?? 0) >= 180 && (lake.distinctLakesReached ?? 0) >= 6) flags |= 64;
