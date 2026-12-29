@@ -1,6 +1,6 @@
 /**
- * Transport phase: one relaxation pass of energy flow along active edges,
- * then conductance reinforcement, decay, pruning, and reconnection.
+ * Transport phase: relax energy along active edges and update each vein
+ * against the same pre-transport pressure field.
  *
  * This is a stylized local transport model, not a biological claim: useful
  * flux thickens veins, idle veins decay, and evolved severed routes can
@@ -25,6 +25,11 @@ export function runTransport(state) {
   const k = B.TRANSPORT_K * traits.conductance * (1 + luminousTransport);
   const regrow = traits.anastomosis + Math.max(0, traits.regrow - 1) * 10;
 
+  const reinforce = B.REINFORCE_K * traits.reinforce * (traits.redundantLoops ? 1.3 : 1);
+  const environmentCoefficients = state.environmentCoefficients ?? state.currentEnvironmentProfile?.coefficients ?? {};
+  const transportStress = environmentCoefficients.transportStressScale ?? 1;
+  const decay = B.CONDUCTANCE_DECAY * (traits.redundantLoops ? 0.6 : 1) * transportStress;
+
   for (let e = 0; e < edgeCount; e++) {
     if (edgeActive[e] !== 1) {
       // Reconnection: living tissue on both sides slowly regrows a vein.
@@ -38,29 +43,20 @@ export function runTransport(state) {
       } else {
         conductance[e] = 0;
         flux[e] = 0;
+        continue;
       }
-      continue;
+      if (edgeActive[e] !== 1) continue;
+    } else {
+      const a = edgeA[e];
+      const b = edgeB[e];
+      const terrainFlow = 2 / ((fields.routeCost?.[a] ?? 1) + (fields.routeCost?.[b] ?? 1));
+      const f = conductance[e] * (pressure[a] - pressure[b]) * k * terrainFlow;
+      flux[e] = Math.fround(f);
+      nextEnergy[a] -= f;
+      nextEnergy[b] += f;
     }
-    const a = edgeA[e];
-    const b = edgeB[e];
-    const terrainFlow = 2 / ((fields.routeCost?.[a] ?? 1) + (fields.routeCost?.[b] ?? 1));
-    const f = conductance[e] * (pressure[a] - pressure[b]) * k * terrainFlow;
-    flux[e] = Math.fround(f);
-    nextEnergy[a] -= f;
-    nextEnergy[b] += f;
-  }
 
-  for (let i = 0; i < nodeCount; i++) {
-    energy[i] = Math.fround(nextEnergy[i] < -1 ? -1 : nextEnergy[i]);
-  }
-
-  // Reinforcement, decay, pruning.
-  const reinforce = B.REINFORCE_K * traits.reinforce * (traits.redundantLoops ? 1.3 : 1);
-  const environmentCoefficients = state.environmentCoefficients ?? state.currentEnvironmentProfile?.coefficients ?? {};
-  const transportStress = environmentCoefficients.transportStressScale ?? 1;
-  const decay = B.CONDUCTANCE_DECAY * (traits.redundantLoops ? 0.6 : 1) * transportStress;
-  for (let e = 0; e < edgeCount; e++) {
-    if (edgeActive[e] !== 1) continue;
+    // Reconnected edges reinforce from stored flux now, but only flow next tick.
     const bothAlive = alive[edgeA[e]] === 1 && alive[edgeB[e]] === 1;
     const useful = Math.abs(flux[e]) * (bothAlive ? 1 : 0.2);
     conductance[e] = Math.fround(clamp(conductance[e] + reinforce * useful - decay, 0, B.COND_MAX));
@@ -70,5 +66,9 @@ export function runTransport(state) {
       edgeActive[e] = 0;
       flux[e] = 0;
     }
+  }
+
+  for (let i = 0; i < nodeCount; i++) {
+    energy[i] = Math.fround(nextEnergy[i] < -1 ? -1 : nextEnergy[i]);
   }
 }
