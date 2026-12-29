@@ -7,7 +7,7 @@ import { TitleShowcase, TITLE_SHOWCASE } from '../showcase/player.js';
 import { createCamera, focusCamera as orientCamera } from '../rendering/camera.js';
 import { pickNode } from '../rendering/picking.js';
 import { bindGlobeInput } from './globe-input.js';
-import { loadMeta, saveMeta, defaultMeta } from '../platform/storage.js';
+import { loadMeta, saveMeta, defaultMeta, supersedeMeta } from '../platform/storage.js';
 import { clearHistory, loadHistory, normalizeHistoryEvents, parseHistory, saveHistory, serializeHistory } from '../platform/history.js';
 import { applySettingsToDocument, saveSettings, validateSettings } from '../platform/settings.js';
 import { recoverRunTransaction } from '../platform/run-transaction-store.js';
@@ -310,8 +310,8 @@ class GameApp {
     else if (action === 'new-world') this.openNewWorld();
     else if (action === 'export') downloadData(this.meta, this.archive, this.settings);
     else if (action === 'clear-history' && confirm('Clear all preserved History?')) { const trophies = reconcileBeforeHistoryClear(this); this.archive = clearHistory(); saveHistory(this.archive); this.historyPlayback.clear(); ui.announce(this.el, `History was cleared.${trophies.length ? ` ${trophies.length} proven trophies were preserved.` : ''}`); }
-    else if (action === 'reset-progress' && confirm('Reset Echoes, Evolution levels, Imprints, and Trophies? This cannot be undone.')) { this.meta = defaultMeta(); this.resultKeys = new Set(); saveMeta(this.meta); this.trophyNotifications.replace(this.meta); ui.announce(this.el, 'Progression was reset.'); }
-    else if (action === 'import') { const data = parseImportedData(value); const persistence = saveImportedNamespace(data);
+    else if (action === 'reset-progress' && confirm('Reset Echoes, Evolution levels, Imprints, and Trophies? This cannot be undone.')) { this.meta = supersedeMeta(defaultMeta(), this.meta); this.resultKeys = new Set(); saveMeta(this.meta); this.trophyNotifications.replace(this.meta); ui.announce(this.el, 'Progression was reset.'); }
+    else if (action === 'import') { const data = parseImportedData(value); data.meta = supersedeMeta(data.meta, this.meta); const persistence = saveImportedNamespace(data);
       this.meta = data.meta; this.resultKeys = new Set(this.meta.resultKeys); this.archive = data.history;
       this.applySettings(data.settings, { persist: persistence.ok });
       this.trophyNotifications.replace(this.meta); ui.announce(this.el, persistence.ok ? 'Local data was imported.'

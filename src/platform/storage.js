@@ -8,7 +8,8 @@ import { TROPHY_MAX_KEYS, TROPHY_SUM_KEYS } from '../game/trophies/keys.js';
 import { SCORE_MODEL_VERSION } from '../game/scoring.js';
 import { ENVIRONMENT_MODEL_VERSION, normalizeEnvironmentLevel } from '../game/environment-level.js';
 import { ENVIRONMENT_EXPOSURE_VERSION } from '../game/environment-exposure.js';
-import { maxProgressionInteger, normalizeProgressionInteger } from '../core/progression-integer.js';
+import { compareProgressionIntegers, incrementProgressionInteger, maxProgressionInteger,
+  normalizeProgressionInteger } from '../core/progression-integer.js';
 import { loadNamespacedDocument, saveNamespacedDocument } from './namespace-store.js';
 
 const VALID_TROPHY_IDS = new Set(TROPHY_IDS);
@@ -141,5 +142,15 @@ function validateEnvironmentExposureRecord(raw) {
 function boundedInteger(value, fallback) { return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback; }
 
 export function loadMeta() { return loadNamespacedDocument('meta', validateMeta, defaultMeta); }
-export function saveMeta(meta) { return saveNamespacedDocument('meta', meta, validateMeta); }
+export function saveMeta(meta) { return !storedMetaIsNewer(meta) && saveNamespacedDocument('meta', meta, validateMeta); }
+/** Another tab committed progression after this copy was read; writing the copy would erase it. */
+export function storedMetaIsNewer(meta, storage = undefined) {
+  return compareProgressionIntegers(loadNamespacedDocument('meta', validateMeta, defaultMeta, storage).revision,
+    normalizeProgressionInteger(meta?.revision, '0')) > 0;
+}
+/** Reset and import replace progression on purpose, so they outrank every earlier revision. */
+export function supersedeMeta(meta, current) {
+  return { ...meta, revision: incrementProgressionInteger(maxProgressionInteger(loadMeta().revision,
+    normalizeProgressionInteger(current?.revision, '0'))) };
+}
 /** @typedef {ReturnType<typeof defaultMeta>} Meta */

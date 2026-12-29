@@ -11,6 +11,7 @@ import { appendEvolutionEvent, appendTrophyEvents, saveHistory } from '../../pla
 import { saveMeta } from '../../platform/storage.js';
 import { saveProgressionTransaction } from '../../platform/run-transaction-store.js';
 import { boundedTransactionKey } from '../../core/hash.js';
+import { adoptNewerProgress } from './run-session.js';
 import * as ui from '../surfaces.js';
 
 export function initializeProgression(app) {
@@ -74,6 +75,11 @@ function requestEvolutionPurchase(app, cell, source, now = performance.now()) {
   if (now - (app.evolutionActivation?.lastPurchaseAt ?? -Infinity) < 350) {
     ui.announce(app.el, 'Upgrade registered. Activate the cell again for another local level.'); return false;
   }
+  if (adoptNewerProgress(app)) {
+    app.memorySnapshot = buildEvolutionSnapshot(app.meta, cell); app.memoryUi.refresh(app.memorySnapshot.evolutionProjection);
+    ui.showMemory(app.el, app.meta, availableEvolutionLevels(app));
+    ui.announce(app.el, purchaseReason({ reason: 'stale-revision' })); return false;
+  }
   const beforeProjection = app.memorySnapshot?.evolutionProjection ?? buildEvolutionProjection(app.meta, cell);
   const state = evolutionCellState(beforeProjection, cell, cell);
   const key = evolutionTransactionKey(app.meta.revision, cell, state.localLevel, state.aggregateRank,
@@ -125,8 +131,8 @@ export function availableEvolutionLevels(app) { return app.memorySnapshot?.evolu
 export function enterTrophies(app) { app.selectScene('trophies'); }
 export function presentTrophies(app, restoreCamera = false) { app.closeActiveOverlay();
   const recognition = reconcileTrophies(app.meta, app.archive); app.meta = recognition.meta;
-  app.archive = appendTrophyEvents(app.archive, recognition.awardedIds); saveHistory(app.archive);
-  if (!saveMeta(app.meta)) ui.announce(app.el, 'Trophy recognition is session-only because storage is unavailable.');
+  app.archive = appendTrophyEvents(app.archive, recognition.awardedIds);
+  if (saveMeta(app.meta)) saveHistory(app.archive); else ui.announce(app.el, 'Trophy recognition is session-only because storage is unavailable.');
   app.trophyNotifications.sync(app.meta); app.selectedNode = null; app.makeRenderer(0, 'trophies'); app.trophySnapshot = buildTrophySnapshot(app.topo2, app.meta, null, app.meta.trophyQueue);
   if (!restoreCamera && app.trophySnapshot.focus) app.focusCamera(app.trophySnapshot.focus); app.trophyUi.sync(app.meta); ui.showTrophies(app.el, app.meta); }
 export function selectTrophy(app, id) { const trophy = getTrophy(id); if (!trophy) return;

@@ -1,7 +1,7 @@
 /** Crash-recoverable two-document WAL for results and Evolution purchases. */
 import { STORAGE_KEYS } from '../core/identity.js';
 import { validateHistory } from './history.js';
-import { validateMeta } from './storage.js';
+import { storedMetaIsNewer, validateMeta } from './storage.js';
 
 export const PROGRESSION_TRANSACTION_SCHEMA = 6;
 
@@ -11,6 +11,7 @@ export function saveProgressionTransaction(meta, history, options = {}, storage 
     key:options.key ?? transactionKey(meta, options.kind), meta, history });
   if (!bundle) return false; const text = JSON.stringify(bundle);
   try {
+    if (storedMetaIsNewer(bundle.meta, storage)) return false;
     storage.setItem(STORAGE_KEYS.resultTransaction, text);
     if (JSON.stringify(normalize(parse(storage.getItem(STORAGE_KEYS.resultTransaction)))) !== text) return false;
     const metaText = JSON.stringify(bundle.meta), historyText = JSON.stringify(bundle.history);

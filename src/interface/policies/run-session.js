@@ -10,8 +10,8 @@ import { incrementProgressionInteger, maxProgressionInteger, normalizeProgressio
 import { hashStringU32, hexU32 } from '../../core/hash.js';
 import { identityFields, sameWorldIdentity } from '../../core/world-session.js';
 import { createBlankSnapshot } from '../../rendering/blank-snapshot.js';
-import { normalizeHistoryEvents, appendAbandonedWorld, saveHistory } from '../../platform/history.js';
-import { saveMeta } from '../../platform/storage.js';
+import { normalizeHistoryEvents, appendAbandonedWorld, loadHistory, saveHistory } from '../../platform/history.js';
+import { loadMeta, saveMeta, storedMetaIsNewer, supersedeMeta } from '../../platform/storage.js';
 import { saveRunTransaction } from '../../platform/run-transaction-store.js';
 import { seedForRun } from '../app-data.js';
 import { applyRunResult } from './run-result.js';
@@ -39,9 +39,21 @@ export function startRun(app, reason = null) {
   const expected = phase === 'result' ? app.lastResultIdentity : null;
   return requestWorldReplacement(app, selectedReason, expected);
 }
+/** Continue from progression another tab committed. Only valid when no World here still owes a result. */
+export function adoptNewerProgress(app) {
+  if (!storedMetaIsNewer(app.meta)) return false;
+  app.meta = loadMeta(); app.archive = loadHistory(); app.resultKeys = new Set(app.meta.resultKeys);
+  app.trophyNotifications.replace(app.meta); return true;
+}
+/** Worlds merely started in another tab must not block this result; finished ones or purchases still do. */
+function mergeOtherTabStarts(before, next) {
+  const stored = loadMeta();
+  if (!storedMetaIsNewer(before) || stored.runs !== before.runs || stored.echoBalance !== before.echoBalance) return next;
+  return supersedeMeta({ ...next, worldSeedIndex: maxProgressionInteger(stored.worldSeedIndex, next.worldSeedIndex) }, next);
+}
 export function performWorldReplacement(app) {
   const replacement = app.worldReplacement; if (!['requested', 'awaiting-authority'].includes(replacement.status)) return false;
-  replacement.status = 'replacing'; retireWorldPresentation(app); replacement.status = 'preparing';
+  replacement.status = 'replacing'; retireWorldPresentation(app); replacement.status = 'preparing'; adoptNewerProgress(app);
   const seedIndex = maxProgressionInteger(normalizeProgressionInteger(app.meta.runs, '0'),
     normalizeProgressionInteger(app.meta.worldSeedIndex, app.meta.runs)); const seed = seedForRun(seedIndex);
   app.meta = { ...app.meta, worldSeedIndex: incrementProgressionInteger(seedIndex),
@@ -108,7 +120,7 @@ export function recoverPreAuthorityFailure(app, identity) {
 }
 export function recoverAuthorityLossDuringReplacement(app,message){
   if(app.worldReplacement.status!=='awaiting-authority'||!sameWorldIdentity(message,app.worldIdentity))return false;
-  const snapshot=app.snapshot??{},identity=identityFields(app.worldIdentity);
+  const snapshot=app.snapshot??{},identity=identityFields(app.worldIdentity);adoptNewerProgress(app);
   app.archive=appendAbandonedWorld(app.archive,{...snapshot,...identity,runId:identity.runId,seed:identity.seed,tick:snapshot.tick??0,
     score:'0',worldOrdinal:snapshot.worldOrdinal??normalizeProgressionInteger(app.meta.worldSeedIndex,'0'),
     startEnvironmentLevel:'0',finalEnvironmentLevel:snapshot.currentEnvironmentLevel??'0',
@@ -123,13 +135,13 @@ export function finishRun(app,result,visualHistoryBuffer=null){
   app.resultKeys = new Set(transaction.meta.resultKeys);
   app.closeActiveOverlay(); app.selectedNode = null; app.flow.send('extinct');
   app.lastResult = identified; app.lastScore = transaction.score; app.lastResultIdentity = app.worldIdentity;
-  app.meta = transaction.meta; app.archive = transaction.archive;
+  app.meta = mergeOtherTabStarts(app.meta, transaction.meta); app.archive = transaction.archive;
   app.currentHistory = app.archive.worlds.at(-1)?.events?.slice(-80) ?? normalizeHistoryEvents(result.history).slice(-80);
   app.trophyNotifications.sync(app.meta);
   if (!saveRunTransaction(app.meta,app.archive))
     ui.announce(app.el, 'Progress is temporary because browser storage is unavailable.');
   const record = app.archive.worlds.at(-1);
-  app.historyPlayback.save(record && { id: record.id, seed: record.seed, completedAt: app.meta.runs }, visualHistoryBuffer);
+  app.historyPlayback.save(record && { id: record.id, seed: record.seed, completedAt: Date.now() }, visualHistoryBuffer);
   ui.showResult(app.el,transaction.score,{...result,trophyIds:transaction.trophyIds,campaignResolvedNow:transaction.meta.runs==='5'});
   if (app.worldReplacement.status === 'awaiting-authority') return performWorldReplacement(app);
   app.selectScene('world');
@@ -141,7 +153,7 @@ export function finishRun(app,result,visualHistoryBuffer=null){
 }
 export function finishAbandoned(app, summary) {
   if (!sameWorldIdentity(summary, app.worldIdentity) || app.worldReplacement.status !== 'awaiting-authority') return false;
-  app.archive = appendAbandonedWorld(app.archive, summary);
+  adoptNewerProgress(app); app.archive = appendAbandonedWorld(app.archive, summary);
   saveHistory(app.archive); app.currentHistory = normalizeHistoryEvents(summary.history);
   return performWorldReplacement(app);
 }
